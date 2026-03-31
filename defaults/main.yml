@@ -1,0 +1,5 @@
+---
+cr_github_runner_version: "2.322.0"
+cr_github_runner_install_dir: /opt/github-runner
+cr_github_runner_labels:
+  - self-hosted

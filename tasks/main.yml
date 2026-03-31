@@ -1,0 +1,60 @@
+---
+- name: Create runner directory
+  ansible.builtin.file:
+    path: "{{ cr_github_runner_install_dir }}"
+    state: directory
+    owner: "{{ cr_github_runner_user }}"
+    group: "{{ cr_github_runner_group }}"
+    mode: "0755"
+
+- name: Check if runner is already configured
+  ansible.builtin.stat:
+    path: "{{ cr_github_runner_install_dir }}/.runner"
+  register: cr_github_runner_config
+
+- name: Download GitHub Actions runner
+  ansible.builtin.unarchive:
+    src: "https://github.com/actions/runner/releases/download/v{{ cr_github_runner_version }}/actions-runner-linux-x64-{{ cr_github_runner_version }}.tar.gz"
+    dest: "{{ cr_github_runner_install_dir }}"
+    remote_src: true
+    owner: "{{ cr_github_runner_user }}"
+    group: "{{ cr_github_runner_group }}"
+  when: not cr_github_runner_config.stat.exists
+
+- name: Get registration token from GitHub API
+  ansible.builtin.uri:
+    url: "https://api.github.com/orgs/{{ cr_github_runner_org }}/actions/runners/registration-token"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ cr_github_runner_pat }}"
+      Accept: "application/vnd.github+json"
+    status_code: 201
+  register: cr_github_runner_registration_token
+  when: not cr_github_runner_config.stat.exists
+
+- name: Configure the runner
+  ansible.builtin.command:
+    cmd: >
+      ./config.sh
+      --url https://github.com/{{ cr_github_runner_org }}
+      --token {{ cr_github_runner_registration_token.json.token }}
+      --name {{ cr_github_runner_name }}
+      --labels {{ cr_github_runner_labels | join(',') }}
+      --unattended
+      --replace
+    chdir: "{{ cr_github_runner_install_dir }}"
+  become: true
+  become_user: "{{ cr_github_runner_user }}"
+  when: not cr_github_runner_config.stat.exists
+
+- name: Install runner as systemd service
+  ansible.builtin.command:
+    cmd: ./svc.sh install {{ cr_github_runner_user }}
+    chdir: "{{ cr_github_runner_install_dir }}"
+    creates: /etc/systemd/system/actions.runner.*.service
+
+- name: Start and enable runner service
+  ansible.builtin.systemd:
+    name: "actions.runner.{{ cr_github_runner_org }}.{{ cr_github_runner_name }}.service"
+    state: started
+    enabled: true
